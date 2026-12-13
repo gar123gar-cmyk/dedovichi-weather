@@ -30,8 +30,24 @@ WEEKDAY = ["понедельник", "вторник", "среда", "четве
 SNOW_CODES = {71, 73, 75, 85, 86}
 
 
+def get_weather():
+    r = requests.get("https://api.open-meteo.com/v1/forecast", params={
+        "latitude": LAT, "longitude": LON,
+        "current": "temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m",
+    }, timeout=30)
+    cur = r.json()["current"]
+    code = cur["weather_code"]
+    desc = WMO.get(code, "Погода")
+    return {
+        "temp": round(cur["temperature_2m"]),
+        "desc": desc,
+        "wind": round(cur["wind_speed_10m"]),
+        "hum": round(cur["relative_humidity_2m"]),
+        "code": code,
+    }
+
+
 def find_font(size, bold=True):
-    # Свои шрифты из репозитория (кладутся в папку fonts/)
     if bold:
         candidates = [
             "fonts/Comfortaa-Bold.ttf",
@@ -42,7 +58,6 @@ def find_font(size, bold=True):
             "fonts/Comfortaa-Regular.ttf",
             "fonts/Comfortaa.ttf",
         ]
-    # Запасные системные — если своего шрифта в репозитории нет
     name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
     candidates.append(f"/usr/share/fonts/truetype/dejavu/{name}")
 
