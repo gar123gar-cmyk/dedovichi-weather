@@ -107,8 +107,11 @@ def draw_card(w):
     dt = datetime.now()
     d.text((60, 95), f"{dt.day} {MONTH[dt.month]}, {WEEKDAY[dt.weekday()]}", font=f_date, fill=(180, 200, 230))
 
-    sign = "−" if w["temp"] < 0 else "+"
-    d.text((330, 310), f"{sign}{w['temp']}°", font=f_temp, fill="white", anchor="mm")
+    if w["temp"] < 0:
+        t_str = f"-{abs(w['temp'])}°"
+    else:
+        t_str = f"+{w['temp']}°"
+    d.text((330, 310), t_str, font=f_temp, fill="white", anchor="mm")
 
     if w["code"] in SNOW_CODES:
         draw_cloud(d, 810, 160, 70)
@@ -128,7 +131,6 @@ def draw_card(w):
     d.rounded_rectangle([(530, 515), (940, 558)], radius=22, fill=tag)
     d.text((735, 536), f"Влажность {w['hum']}%", font=f_tag, fill="white", anchor="mm")
 
-    # Сохраняем в JPEG — VK принимает его надёжнее всего
     img = img.convert("RGB")
     img.save("weather_card.jpg", "JPEG", quality=92)
     return "weather_card.jpg"
