@@ -1,14 +1,14 @@
-# -*- coding: utf-8 -*-
 import os
+import random
+import math
 import requests
 from PIL import Image, ImageDraw, ImageFont
+from datetime import datetime
 
 GROUP_ID = 208601837
-LAT = 56.3977   # Дедовичи, широта
-LON = 39.8970   # Дедовичи, долгота
+LAT = 56.3977
+LON = 39.8970
 VK_API = "https://api.vk.ru/method/"
-
-# ---------- ПОГОДА ----------
 
 WMO = {
     0: "Ясно", 1: "Преимущественно ясно", 2: "Переменная облачность",
@@ -22,55 +22,123 @@ WMO = {
     95: "Гроза", 96: "Гроза с градом", 99: "Сильная гроза с градом",
 }
 
+MONTH = ["", "января", "февраля", "марта", "апреля", "мая", "июня",
+         "июля", "августа", "сентября", "октября", "ноября", "декабря"]
+WEEKDAY = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота", "воскресенье"]
+
+SNOW_CODES = {71, 73, 75, 85, 86}
+
+
 def get_weather():
     r = requests.get("https://api.open-meteo.com/v1/forecast", params={
-        "latitude": LAT,
-        "longitude": LON,
+        "latitude": LAT, "longitude": LON,
         "current": "temperature_2m,weather_code,wind_speed_10m,relative_humidity_2m",
     }, timeout=30)
     cur = r.json()["current"]
-    desc = WMO.get(cur["weather_code"], "Погода")
+    code = cur["weather_code"]
+    desc = WMO.get(code, "Погода")
+    if code == 71:
+        desc = "небольшой снег"
     return {
         "temp": round(cur["temperature_2m"]),
         "desc": desc,
         "wind": round(cur["wind_speed_10m"]),
-        "hum": cur["relative_humidity_2m"],
+        "hum": round(cur["relative_humidity_2m"]),
+        "code": code,
     }
 
-# ---------- КАРТИНКА ----------
 
-def find_font(size, bold=False):
-    names = ["DejaVuSans-Bold.ttf", "DejaVuSans.ttf"] if bold else ["DejaVuSans.ttf", "DejaVuSans-Bold.ttf"]
-    for n in names:
-        for path in ["/usr/share/fonts/truetype/dejavu/" + n, n]:
-            try:
-                return ImageFont.truetype(path, size)
-            except OSError:
-                continue
+def find_font(size, bold=True):
+    name = "DejaVuSans-Bold.ttf" if bold else "DejaVuSans.ttf"
+    for path in [f"/usr/share/fonts/truetype/dejavu/{name}", name]:
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
     return ImageFont.load_default()
 
+
+def draw_snowflake(d, x, y, s):
+    for a in range(0, 360, 60):
+        r = math.radians(a)
+        d.line([(x, y), (x + math.cos(r) * s, y + math.sin(r) * s)], fill="white", width=2)
+    d.ellipse([x - s // 3, y - s // 3, x + s // 3, y + s // 3], fill="white")
+
+
+def draw_cloud(d, x, y, s):
+    offsets = [(-s * 0.55, -s * 0.15), (0, 0), (s * 0.55, -s * 0.15), (s * 0.2, s * 0.35)]
+    for dx, dy in offsets:
+        d.ellipse([x + dx - s * 0.5, y + dy - s * 0.4, x + dx + s * 0.5, y + dy + s * 0.4], fill="white")
+
+
+def draw_sun(d, x, y, s):
+    d.ellipse([x - s, y - s, x + s, y + s], fill=(255, 200, 80))
+    for a in range(0, 360, 45):
+        r = math.radians(a)
+        d.line([(x, y), (x + math.cos(r) * s * 1.4, y + math.sin(r) * s * 1.4)], fill=(255, 200, 80), width=4)
+
+
 def draw_card(w):
-    W, H = 800, 450
-    t = w["temp"]
-    bg = (28, 44, 70) if t < 0 else (200, 120, 40)
-    img = Image.new("RGB", (W, H), bg)
+    W, H = 1000, 560
+    img = Image.new("RGB", (W, H))
     d = ImageDraw.Draw(img)
 
-    f_big = find_font(150, bold=True)
-    f_mid = find_font(48, bold=True)
-    f_small = find_font(30)
+    # фон
+    for i in range(H):
+        t = i / H
+        d.rectangle([(0, i), (W, i + 1)], fill=(int(30 + t * 25), int(45 + t * 18), int(80 + t * 25)))
 
-    d.text((W // 2, 90), "ПОГОДА В ДЕДОВИЧАХ", font=f_mid, fill=(255, 255, 255), anchor="mm")
-    d.text((W // 2, 240), "{}\u00B0".format(t), font=f_big, fill=(255, 255, 255), anchor="mm")
-    d.text((W // 2, 340), w["desc"], font=f_mid, fill=(240, 240, 240), anchor="mm")
-    d.text((W // 2, 405),
-           "Ветер {} м/с   Влажность {}%".format(w["wind"], w["hum"]),
-           font=f_small, fill=(220, 220, 220), anchor="mm")
+    # «боке»
+    random.seed(7)
+    for _ in range(140):
+        x = random.randint(0, W)
+        y = random.randint(0, H)
+        sz = random.randint(2, 5)
+        bright = random.randint(180, 230)
+        d.ellipse([x, y, x + sz, y + sz], fill=(bright, bright, bright))
+
+    f_title = find_font(58, True)
+    f_date = find_font(28, True)
+    f_temp = find_font(230, True)
+    f_desc = find_font(50, True)
+    f_tag = find_font(36, True)
+
+    # Заголовок
+    d.text((60, 38), "ПОГОДА В ДЕДОВИЧАХ", font=f_title, fill=(235, 245, 255))
+
+    # Дата
+    dt = datetime.now()
+    d.text((60, 95), f"{dt.day} {MONTH[dt.month]}, {WEEKDAY[dt.weekday()]}", font=f_date, fill=(180, 200, 230))
+
+    # Температура
+    sign = "−" if w["temp"] < 0 else "+"
+    t_str = f"{sign}{w['temp']}°"
+    d.text((330, 310), t_str, font=f_temp, fill="white", anchor="mm")
+
+    # Иконка
+    if w["code"] in SNOW_CODES:
+        draw_cloud(d, 810, 160, 70)
+        draw_snowflake(d, 770, 270, 22)
+        draw_snowflake(d, 850, 290, 20)
+        draw_snowflake(d, 930, 265, 24)
+    elif w["code"] in (0, 1):
+        draw_sun(d, 860, 175, 60)
+    else:
+        draw_cloud(d, 830, 180, 65)
+
+    # Описание
+    d.text((60, 445), w["desc"], font=f_desc, fill="white")
+
+    # Плашки
+    tag = (35, 65, 105)
+    d.rounded_rectangle([(60, 515), (460, 558)], radius=22, fill=tag)
+    d.text((260, 536), f"Ветер {w['wind']} м/с", font=f_tag, fill="white", anchor="mm")
+    d.rounded_rectangle([(530, 515), (940, 558)], radius=22, fill=tag)
+    d.text((735, 536), f"Влажность {w['hum']}%", font=f_tag, fill="white", anchor="mm")
 
     img.save("weather_card.png")
     return "weather_card.png"
 
-# ---------- ВКонтакте ----------
 
 def vk(method, params):
     params = dict(params)
@@ -79,41 +147,32 @@ def vk(method, params):
     r = requests.get(VK_API + method, params=params, timeout=30)
     data = r.json()
     if "error" in data:
-        raise RuntimeError("Ошибка VK ({}): {}".format(method, data["error"]))
+        raise RuntimeError(f"Ошибка VK ({method}): {data['error']}")
     return data["response"]
 
+
 def vk_upload_and_attach(path):
-    # 1. Адрес загрузки
     data = vk("photos.getWallUploadServer", {"group_id": GROUP_ID})
-    upload_url = data["upload_url"].strip()
-
-    # 2. Загружаем фото
+    url = data["upload_url"].strip()
     with open(path, "rb") as f:
-        r = requests.post(upload_url,
-                          files={"photo": ("weather_card.png", f, "image/png")},
-                          timeout=60)
-    print("Статус загрузки:", r.status_code)
-    print("Ответ сервера загрузки:", r.text[:500])
-    try:
-        up = r.json()
-    except ValueError:
-        raise RuntimeError("Сервер загрузки вернул не JSON — смотри ответ выше")
+        r = requests.post(url, files={"photo": ("weather_card.png", f, "image/png")}, timeout=60)
+    if r.status_code != 200:
+        raise RuntimeError(f"Ошибка загрузки: HTTP {r.status_code}\n{r.text[:300]}")
+    up = r.json()
     if "error" in up:
-        raise RuntimeError("Ошибка загрузки фото: " + str(up["error"]))
-
-    # 3. Сохраняем фото на стену
+        raise RuntimeError(f"Ошибка загрузки: {up['error']}")
     item = vk("photos.saveWallPhoto", {
         "group_id": GROUP_ID,
         "server": up["server"],
         "photo": up["photo"],
         "hash": up["hash"],
     })[0]
-    return "photo{}_{}".format(item["owner_id"], item["id"])
+    return f"photo{item['owner_id']}_{item['id']}"
+
 
 def post_to_vk(attach):
     w = get_weather()
-    text = ("Погода в Дедовичах: {}°, {}, ветер {} м/с, влажность {}%\n"
-            "Хорошего дня! \u26C5").format(w["temp"], w["desc"].lower(), w["wind"], w["hum"])
+    text = f"Погода в Дедовичах: {w['temp']}°, {w['desc']}. Ветер {w['wind']} м/с, влажность {w['hum']}%."
     resp = vk("wall.post", {
         "owner_id": -GROUP_ID,
         "from_group": 1,
@@ -122,15 +181,14 @@ def post_to_vk(attach):
     })
     print("Опубликовано, ID поста:", resp.get("post_id"))
 
-# ---------- ЗАПУСК ----------
 
 def main():
     w = get_weather()
-    print("Погода: {}°, {}, ветер {} м/с".format(w["temp"], w["desc"].lower(), w["wind"]))
-
+    print("Погода:", w)
     path = draw_card(w)
     attach = vk_upload_and_attach(path)
     post_to_vk(attach)
+
 
 if __name__ == "__main__":
     main()
