@@ -1,6 +1,7 @@
 import os
 import random
 import math
+import time
 import requests
 from PIL import Image, ImageDraw, ImageFont
 from datetime import datetime
@@ -83,12 +84,10 @@ def draw_card(w):
     img = Image.new("RGB", (W, H))
     d = ImageDraw.Draw(img)
 
-    # фон
     for i in range(H):
         t = i / H
         d.rectangle([(0, i), (W, i + 1)], fill=(int(30 + t * 25), int(45 + t * 18), int(80 + t * 25)))
 
-    # «боке»
     random.seed(7)
     for _ in range(140):
         x = random.randint(0, W)
@@ -103,19 +102,14 @@ def draw_card(w):
     f_desc = find_font(50, True)
     f_tag = find_font(36, True)
 
-    # Заголовок
     d.text((60, 38), "ПОГОДА В ДЕДОВИЧАХ", font=f_title, fill=(235, 245, 255))
 
-    # Дата
     dt = datetime.now()
     d.text((60, 95), f"{dt.day} {MONTH[dt.month]}, {WEEKDAY[dt.weekday()]}", font=f_date, fill=(180, 200, 230))
 
-    # Температура
     sign = "−" if w["temp"] < 0 else "+"
-    t_str = f"{sign}{w['temp']}°"
-    d.text((330, 310), t_str, font=f_temp, fill="white", anchor="mm")
+    d.text((330, 310), f"{sign}{w['temp']}°", font=f_temp, fill="white", anchor="mm")
 
-    # Иконка
     if w["code"] in SNOW_CODES:
         draw_cloud(d, 810, 160, 70)
         draw_snowflake(d, 770, 270, 22)
@@ -126,18 +120,18 @@ def draw_card(w):
     else:
         draw_cloud(d, 830, 180, 65)
 
-    # Описание
     d.text((60, 445), w["desc"], font=f_desc, fill="white")
 
-    # Плашки
     tag = (35, 65, 105)
     d.rounded_rectangle([(60, 515), (460, 558)], radius=22, fill=tag)
     d.text((260, 536), f"Ветер {w['wind']} м/с", font=f_tag, fill="white", anchor="mm")
     d.rounded_rectangle([(530, 515), (940, 558)], radius=22, fill=tag)
     d.text((735, 536), f"Влажность {w['hum']}%", font=f_tag, fill="white", anchor="mm")
 
-    img.save("weather_card.png")
-    return "weather_card.png"
+    # Сохраняем в JPEG — VK принимает его надёжнее всего
+    img = img.convert("RGB")
+    img.save("weather_card.jpg", "JPEG", quality=92)
+    return "weather_card.jpg"
 
 
 def vk(method, params):
@@ -153,14 +147,25 @@ def vk(method, params):
 
 def vk_upload_and_attach(path):
     data = vk("photos.getWallUploadServer", {"group_id": GROUP_ID})
-    url = data["upload_url"].strip()
-    with open(path, "rb") as f:
-        r = requests.post(url, files={"photo": ("weather_card.png", f, "image/png")}, timeout=60)
-    if r.status_code != 200:
-        raise RuntimeError(f"Ошибка загрузки: HTTP {r.status_code}\n{r.text[:300]}")
-    up = r.json()
-    if "error" in up:
-        raise RuntimeError(f"Ошибка загрузки: {up['error']}")
+    url = data["upload_url"]
+
+    up = None
+    for attempt in range(1, 4):
+        with open(path, "rb") as f:
+            r = requests.post(url, files={"photo": ("weather.jpg", f, "image/jpeg")}, timeout=60)
+        print(f"Попытка {attempt}: HTTP {r.status_code}, ответ: {r.text[:300]}")
+        if r.status_code != 200:
+            time.sleep(3)
+            continue
+        up = r.json()
+        if up.get("photo"):
+            break
+        up = None
+        time.sleep(3)
+
+    if not up:
+        raise RuntimeError("Сервер VK не принял файл (photo пустой). Смотри ответ выше в логе.")
+
     item = vk("photos.saveWallPhoto", {
         "group_id": GROUP_ID,
         "server": up["server"],
@@ -170,8 +175,7 @@ def vk_upload_and_attach(path):
     return f"photo{item['owner_id']}_{item['id']}"
 
 
-def post_to_vk(attach):
-    w = get_weather()
+def post_to_vk(attach, w):
     text = f"Погода в Дедовичах: {w['temp']}°, {w['desc']}. Ветер {w['wind']} м/с, влажность {w['hum']}%."
     resp = vk("wall.post", {
         "owner_id": -GROUP_ID,
@@ -187,7 +191,7 @@ def main():
     print("Погода:", w)
     path = draw_card(w)
     attach = vk_upload_and_attach(path)
-    post_to_vk(attach)
+    post_to_vk(attach, w)
 
 
 if __name__ == "__main__":
