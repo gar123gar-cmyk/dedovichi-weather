@@ -70,11 +70,16 @@ def draw_card(temp, code, wind):
 def vk_upload_and_attach(path):
     params = {"access_token": VK_TOKEN, "v": VK_VERSION, "group_id": abs(GROUP_ID)}
     r = requests.get("https://api.vk.com/method/photos.getWallUploadServer", params=params, timeout=30)
-    url = r.json()["response"]["upload_url"]
+    print("Ответ getWallUploadServer:", r.json())
+    resp = r.json()
+    if "error" in resp:
+        raise RuntimeError("Ошибка VK: " + str(resp["error"]))
+    url = resp["response"]["upload_url"]
 
     with open(path, "rb") as f:
         r = requests.post(url, files={"photo": ("card.png", f, "image/png")}, timeout=60)
     data = r.json()
+    print("Ответ загрузки фото:", data)
 
     r = requests.get(
         "https://api.vk.com/method/photos.saveWallPhoto",
@@ -82,7 +87,11 @@ def vk_upload_and_attach(path):
                 "server": data["server"], "photo": data["photo"], "hash": data["hash"]},
         timeout=30,
     )
-    item = r.json()["response"][0]
+    resp = r.json()
+    print("Ответ saveWallPhoto:", resp)
+    if "error" in resp:
+        raise RuntimeError("Ошибка VK: " + str(resp["error"]))
+    item = resp["response"][0]
     return f"photo{item['owner_id']}_{item['id']}"
 
 def publish(message, attachment):
